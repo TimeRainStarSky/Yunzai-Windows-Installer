@@ -23,10 +23,16 @@ $all = [Windows.Automation.Condition]::TrueCondition
 $invoke = [Windows.Automation.InvokePattern]::Pattern
 
 function Get-Window([string]$Title, [string]$ProcessName) {
+  $condition = New-Object Windows.Automation.PropertyCondition(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [Windows.Automation.ControlType]::Window)
   foreach ($window in $root.FindAll($children, $all)) {
-    if ($window.Current.Name -notmatch $Title) { continue }
     $owner = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue
-    if ($owner -and $owner.ProcessName -match $ProcessName) { $window }
+    if (!$owner -or $owner.ProcessName -notmatch $ProcessName) { continue }
+    if ($window.Current.Name -match $Title) { $window; continue }
+    foreach ($dialog in $window.FindAll($descendants, $condition)) {
+      if ($dialog.Current.Name -match $Title) { $dialog }
+    }
   }
 }
 function Wait-For([string]$Stage, [int]$Seconds, [scriptblock]$Probe) {
