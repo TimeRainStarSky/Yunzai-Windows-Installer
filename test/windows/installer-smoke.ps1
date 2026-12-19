@@ -4,6 +4,18 @@
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SmokeDialog {
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
+
+
 $root = [Windows.Automation.AutomationElement]::RootElement
 $children = [Windows.Automation.TreeScope]::Children
 $descendants = [Windows.Automation.TreeScope]::Descendants
@@ -49,6 +61,29 @@ function Press-Button([string]$Stage, [int]$Seconds, [string]$Title, [string]$Pr
     Get-Control $window $button $Name
   }
   $control.GetCurrentPattern($invoke).Invoke()
+}
+function Press-TaskButton([string]$Stage, [int]$Seconds, [string]$Title, [string]$ProcessName, [string]$Name, [int]$Id) {
+  $hit = Wait-For $Stage $Seconds {
+    $window = Get-Window $Title $ProcessName | Select-Object -First 1
+    if (!$window) { return }
+    foreach ($control in $window.FindAll($descendants, $all)) {
+      if ($control.Current.Name -match $Name -and $control.Current.IsEnabled) {
+        return @{ Window = $window; Control = $control }
+      }
+    }
+  }
+  $pattern = $null
+  if ($hit.Control.TryGetCurrentPattern($invoke, [ref]$pattern)) {
+    $pattern.Invoke()
+    return
+  }
+  $handle = [SmokeDialog]::GetDlgItem([IntPtr]$hit.Window.Current.NativeWindowHandle, $Id)
+  if ($handle -eq [IntPtr]::Zero) {
+    $handle = [IntPtr]$hit.Control.Current.NativeWindowHandle
+  }
+  if ($handle -eq [IntPtr]::Zero -or ![SmokeDialog]::PostMessage($handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
+    throw "Unable to click TaskDialog button: $Stage"
+  }
 }
 function Start-Package {
   $process = Start-Process -FilePath $script:packagePath -WorkingDirectory $script:work -PassThru
@@ -123,14 +158,14 @@ try {
     $stage = Wait-For 'WinAppImg dependency prompt or Yunzai installer' 120 {
       $native = Get-Window '^安装$' '^run(ner)?$' | Select-Object -First 1
       if ($native) { return 'Yunzai' }
-      $dep = Get-Window '^(Install dependency|依赖安装提示)$' '^Yunzai-.+\.win-appimg$' | Select-Object -First 1
+      $dep = Get-Window '^(Install dependency|依赖安装提示)( - win-appimg .*)?$' '^Yunzai-.+\.win-appimg$' | Select-Object -First 1
       if ($dep) { return 'Dependency' }
     }
     if ($stage -eq 'Dependency') {
-      Press-Button 'WinAppImg dependency install' 20 '^(Install dependency|依赖安装提示)$' '^Yunzai-.+\.win-appimg$' '^(OK|确定)$'
+      Press-TaskButton 'WinAppImg dependency install' 20 '^(Install dependency|依赖安装提示)( - win-appimg .*)?$' '^Yunzai-.+\.win-appimg$' '^(OK|确定)$' 1
     }
-    Press-Button 'WinAppImg confirm Yunzai installation' 180 '^安装$' '^run(ner)?$' '^(OK|确定)$'
-    Press-Button 'WinAppImg GitHub source choice' 30 '^安装$' '^run(ner)?$' '^GitHub$'
+    Press-TaskButton 'WinAppImg confirm Yunzai installation' 180 '^安装$' '^run(ner)?$' '^(OK|确定)$' 1
+    Press-TaskButton 'WinAppImg GitHub source choice' 30 '^安装$' '^run(ner)?$' '^GitHub$' 10
     # Let the packaged runner's default countdown start the real application.
   }
 
