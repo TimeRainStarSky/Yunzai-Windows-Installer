@@ -131,6 +131,14 @@ try {
     if ($finished.Current.Name -ne '安装成功') { throw 'SFX reported an installation failure' }
     Assert-Install $appDir
     Press-DialogControl 'SFX finish button' 20 '^安装成功$' $psProcess '^完成$' 0
+    $startMenu = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Yunzai'
+    foreach ($link in @(
+      (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Yunzai 命令行.lnk'),
+      (Join-Path $startMenu 'Yunzai 命令行.lnk'),
+      (Join-Path $startMenu '卸载 Yunzai.lnk')
+    )) {
+      if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw "Missing Unicode shortcut: $link" }
+    }
     $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Yunzai.lnk'
     if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'SFX did not create a desktop shortcut' }
     if ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -ne (Join-Path $installDir 'start.cmd')) {

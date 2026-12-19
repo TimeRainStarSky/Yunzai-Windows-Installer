@@ -38,6 +38,10 @@ jobs:
           if ($actual -ne $asset.digest.Substring(7)) { throw "SHA256 mismatch: $name" }
           Write-Host "Verified $name SHA256 $actual"
           "INSTALLER_PATH=$path" >> $env:GITHUB_ENV
+      - name: Repack SFX with candidate installer script
+        if: matrix.kind == 'sfx'
+        shell: pwsh
+        run: .\test\windows\repack-weekly-sfx.ps1 -Package $env:INSTALLER_PATH
       - name: Install and launch Yunzai
         shell: powershell
         run: .\test\windows\installer-smoke.ps1 -Kind $env:KIND -Package $env:INSTALLER_PATH

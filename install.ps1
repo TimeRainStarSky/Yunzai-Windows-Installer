@@ -10,6 +10,55 @@ $SourceFolderName = "Yunzai"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+# Save shortcuts through the Unicode Shell Link interface. WScript.Shell can
+# substitute '?' when a shortcut filename is outside the system code page.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+
+public static class YunzaiShortcut {
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+  private class ShellLink {}
+
+  [ComImport, Guid("000214F9-0000-0000-C000-000000000046")]
+  [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  private interface IShellLinkW {
+    void GetPath(IntPtr file, int capacity, IntPtr findData, uint flags);
+    void GetIDList(out IntPtr idList);
+    void SetIDList(IntPtr idList);
+    void GetDescription(IntPtr text, int capacity);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetWorkingDirectory(IntPtr text, int capacity);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
+    void GetArguments(IntPtr text, int capacity);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+    void GetHotkey(out short key);
+    void SetHotkey(short key);
+    void GetShowCmd(out int command);
+    void SetShowCmd(int command);
+    void GetIconLocation(IntPtr path, int capacity, out int index);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+    void Resolve(IntPtr window, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+  }
+
+  public static void Save(string file, string target, string arguments, string directory) {
+    object link = new ShellLink();
+    try {
+      var shellLink = (IShellLinkW)link;
+      shellLink.SetPath(target);
+      if (!string.IsNullOrEmpty(arguments)) shellLink.SetArguments(arguments);
+      if (!string.IsNullOrEmpty(directory)) shellLink.SetWorkingDirectory(directory);
+      ((IPersistFile)link).Save(file, true);
+    } finally {
+      Marshal.FinalReleaseComObject(link);
+    }
+  }
+}
+'@
+
 # 源选择窗口
 function Show-SourceSelectionDialog {
   $SourceForm = New-Object System.Windows.Forms.Form
@@ -249,26 +298,18 @@ $InstallButton.Add_Click({
     $UninstallCommand = "/c rd /s ""$DestinationPath""||exit&rd /s /q ""$StartMenu"""
 
     $File = Join-Path $Desktop ($DestinationName + ".lnk")
-    $ShortCut = (New-Object -ComObject WScript.Shell).CreateShortcut($File)
-    $ShortCut.TargetPath = Join-Path $DestinationPath "start.cmd"
-    $ShortCut.Save()
+    [YunzaiShortcut]::Save($File, (Join-Path $DestinationPath "start.cmd"), $null, $null)
     $UninstallCommand += "&del /f /s /q ""$File"""
     Copy-Item -Path $File -Destination $StartMenu
 
     $File = Join-Path $Desktop ($DestinationName + " 命令行.lnk")
-    $ShortCut = (New-Object -ComObject WScript.Shell).CreateShortcut($File)
-    $ShortCut.TargetPath = Join-Path $DestinationPath "msys2_shell.cmd"
-    $ShortCut.Arguments = "-defterm -here -no-start -ucrt64 -c fish"
-    $ShortCut.WorkingDirectory = Join-Path $DestinationPath "app"
-    $ShortCut.Save()
+    [YunzaiShortcut]::Save($File, (Join-Path $DestinationPath "msys2_shell.cmd"),
+      "-defterm -here -no-start -ucrt64 -c fish", (Join-Path $DestinationPath "app"))
     $UninstallCommand += " ""$File"""
     Copy-Item -Path $File -Destination $StartMenu
 
     $File = Join-Path $StartMenu ("卸载 " + $DestinationName + ".lnk")
-    $ShortCut = (New-Object -ComObject WScript.Shell).CreateShortcut($File)
-    $ShortCut.TargetPath = "cmd.exe"
-    $ShortCut.Arguments = $UninstallCommand
-    $ShortCut.Save()
+    [YunzaiShortcut]::Save($File, (Join-Path $env:SystemRoot "System32\cmd.exe"), $UninstallCommand, $null)
 
     $ProgressForm.Text = "安装成功"
     $StatusLabel.Text = "程序已成功安装到：$DestinationPath"
