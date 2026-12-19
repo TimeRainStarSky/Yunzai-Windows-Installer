@@ -141,7 +141,7 @@ try {
   } else {
     $appDir = Join-Path $work 'Yunzai'
     $stage = Wait-For 'WinAppImg dependency prompt or Yunzai installer' 120 {
-      $native = Get-Window '^安装$' '^run(ner)?$' | Select-Object -First 1
+      $native = Get-Window '^安装( - runner .*)?$' '^run(ner)?$' | Select-Object -First 1
       if ($native) { return 'Yunzai' }
       $dep = Get-Window '^(Install dependency|依赖安装提示)( - win-appimg .*)?$' '^Yunzai-.+\.win-appimg$' | Select-Object -First 1
       if ($dep) { return 'Dependency' }
@@ -149,8 +149,8 @@ try {
     if ($stage -eq 'Dependency') {
       Press-DialogControl 'WinAppImg dependency install' 20 '^(Install dependency|依赖安装提示)( - win-appimg .*)?$' '^Yunzai-.+\.win-appimg$' '^(OK|确定)$' 1
     }
-    Press-DialogControl 'WinAppImg confirm Yunzai installation' 180 '^安装$' '^run(ner)?$' '^(OK|确定)$' 1
-    Press-DialogControl 'WinAppImg GitHub source choice' 30 '^安装$' '^run(ner)?$' '^GitHub$' 10
+    Press-DialogControl 'WinAppImg confirm Yunzai installation' 180 '^安装( - runner .*)?$' '^run(ner)?$' '^(OK|确定)$' 1
+    Press-DialogControl 'WinAppImg GitHub source choice' 30 '^安装( - runner .*)?$' '^run(ner)?$' '^GitHub$' 10
     # Let the packaged runner's default countdown start the real application.
   }
 
