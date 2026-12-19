@@ -146,7 +146,7 @@ jobs:
           if ($packages.Count -ne 1) {
             throw "Expected one $env:KIND installer, found $($packages.Count)"
           }
-          .\test\windows\installer-smoke.ps1 -Kind $env:KIND -Package $packages[0].FullName
+          .\test\installer-smoke.ps1 -Kind $env:KIND -Package $packages[0].FullName
 
   publish-release:
     needs: [build-installer, test-installers]

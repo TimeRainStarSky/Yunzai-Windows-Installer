@@ -17,7 +17,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 
-public static class YunzaiShortcut {
+public static class Shortcut {
   [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
   private class ShellLink {}
 
@@ -298,18 +298,18 @@ $InstallButton.Add_Click({
     $UninstallCommand = "/c rd /s ""$DestinationPath""||exit&rd /s /q ""$StartMenu"""
 
     $File = Join-Path $Desktop ($DestinationName + ".lnk")
-    [YunzaiShortcut]::Save($File, (Join-Path $DestinationPath "start.cmd"), $null, $null)
+    [Shortcut]::Save($File, (Join-Path $DestinationPath "start.cmd"), $null, $null)
     $UninstallCommand += "&del /f /s /q ""$File"""
     Copy-Item -Path $File -Destination $StartMenu
 
     $File = Join-Path $Desktop ($DestinationName + " 命令行.lnk")
-    [YunzaiShortcut]::Save($File, (Join-Path $DestinationPath "msys2_shell.cmd"),
+    [Shortcut]::Save($File, (Join-Path $DestinationPath "msys2_shell.cmd"),
       "-defterm -here -no-start -ucrt64 -c fish", (Join-Path $DestinationPath "app"))
     $UninstallCommand += " ""$File"""
     Copy-Item -Path $File -Destination $StartMenu
 
     $File = Join-Path $StartMenu ("卸载 " + $DestinationName + ".lnk")
-    [YunzaiShortcut]::Save($File, (Join-Path $env:SystemRoot "System32\cmd.exe"), $UninstallCommand, $null)
+    [Shortcut]::Save($File, (Join-Path $env:SystemRoot "System32\cmd.exe"), $UninstallCommand, $null)
 
     $ProgressForm.Text = "安装成功"
     $StatusLabel.Text = "程序已成功安装到：$DestinationPath"
