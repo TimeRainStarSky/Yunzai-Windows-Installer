@@ -1,122 +1,43 @@
-name: Build Installer
+name: Test weekly Windows installers
 
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 0 * * 1'
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [ci/verify-weekly-installers]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-runner:
+  smoke:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: runner
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          components: clippy, rustfmt
-      - uses: actions-rust-lang/rustfmt@v1
-        with:
-          manifest-path: runner/Cargo.toml
-
-      - uses: giraffate/clippy-action@v1
-        with:
-          reporter: github-pr-review
-          filter_mode: nofilter
-          fail_on_error: true
-          clippy_flags: >-
-            -r --all-features
-            --all-targets
-            --
-            -D warnings
-
-      - run: cargo test -r --all-features
-      - run: cargo build -r --all-features
-
-      - name: Upload Runner
-        uses: actions/upload-artifact@v7
-        with:
-          name: runner
-          path: runner/target/release/runner.exe
-          if-no-files-found: error
-
-  build-installer:
-    needs: build-runner
-    runs-on: windows-latest
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - msystem: UCRT64
-            arch_name: x86_64
+        kind: [sfx, win-appimg]
+    env:
+      KIND: ${{ matrix.kind }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: setup-msys2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: ${{ matrix.msystem }}
-          update: true
-
-      - name: Download Runner
-        uses: actions/download-artifact@v8
-        with:
-          name: runner
-          path: runner/target/release
-
-      - name: Build Installer
-        shell: msys2 {0}
+      - name: Download and verify weekly release asset
+        shell: pwsh
         run: |
-          bash make-msys2-installer
-
-      - name: Set Release Env
-        id: set_env
-        shell: msys2 {0}
-        run: |
-          if [[ "$GITHUB_REF" == 'refs/heads/main' ]] || [[ "$GITHUB_REF" == 'refs/tags/weekly' ]]; then
-            echo 'RELEASE_TAG=weekly' >> "$GITHUB_OUTPUT"
-            echo 'FILE_NAME=latest' >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
-            echo "RELEASE_TAG=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
-            echo "FILE_NAME=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
-          else
-            echo "RELEASE_TAG=" >> "$GITHUB_OUTPUT"
-            echo "FILE_NAME=${GITHUB_REF//\//-}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Rename Artifacts and Checksums
-        if: steps.set_env.outputs.RELEASE_TAG != ''
-        env:
-          FILE_NAME: ${{ steps.set_env.outputs.FILE_NAME }}
-        run: |
-          mv Yunzai-*.sfx.exe "Yunzai-$env:FILE_NAME.sfx.exe"
-          mv Yunzai-*.win-appimg.exe "Yunzai-$env:FILE_NAME.win-appimg.exe"
-          sha512sum.exe Yunzai-* | tee.exe Yunzai-sha512sum.txt
-
-      - name: Upload Results
-        uses: actions/upload-artifact@v7
-        with:
-          name: Yunzai-${{ steps.set_env.outputs.FILE_NAME }}
-          path: Yunzai-*
-
-      - name: Upload to Release
-        if: steps.set_env.outputs.RELEASE_TAG != ''
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ steps.set_env.outputs.RELEASE_TAG }}
-        run: |
-          gh release upload "$env:TAG_NAME" Yunzai-* --clobber || `
-          gh release create "$env:TAG_NAME" Yunzai-* --title "$env:TAG_NAME"
+          $repo = 'TimeRainStarSky/Yunzai-Windows-Installer'
+          $name = "Yunzai-latest.$env:KIND.exe"
+          $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/tags/weekly"
+          $asset = $release.assets | Where-Object name -EQ $name
+          if (!$asset -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') {
+            throw "Missing release asset or SHA256 digest: $name"
+          }
+          $path = Join-Path $env:RUNNER_TEMP $name
+          curl.exe --fail --location --retry 3 --connect-timeout 15 --max-time 240 --output $path $asset.browser_download_url
+          if ($LASTEXITCODE) { throw "curl failed with exit code $LASTEXITCODE" }
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash
+          if ($actual -ne $asset.digest.Substring(7)) { throw "SHA256 mismatch: $name" }
+          Write-Host "Verified $name SHA256 $actual"
+          "INSTALLER_PATH=$path" >> $env:GITHUB_ENV
+      - name: Install and launch Yunzai
+        shell: powershell
+        run: .\test\windows\installer-smoke.ps1 -Kind $env:KIND -Package $env:INSTALLER_PATH
