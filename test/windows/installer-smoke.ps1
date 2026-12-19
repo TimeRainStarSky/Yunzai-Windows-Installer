@@ -171,7 +171,7 @@ try {
   }
   foreach ($process in $launched) {
     if (!$process.HasExited) {
-      & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-Host
+      try { & taskkill.exe /PID $process.Id /T /F 2>&1 | Out-Host } catch { Write-Warning "Cleanup: $_" }
     }
   }
 }
