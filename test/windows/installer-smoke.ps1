@@ -27,7 +27,9 @@ function Get-Window([string]$Title, [string]$ProcessName) {
     [Windows.Automation.AutomationElement]::ControlTypeProperty,
     [Windows.Automation.ControlType]::Window)
   foreach ($window in $root.FindAll($children, $all)) {
-    $owner = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue
+    $windowPid = $window.Current.ProcessId
+    if (!$windowPid) { continue } # Window disappeared during enumeration.
+    $owner = Get-Process -Id $windowPid -ErrorAction SilentlyContinue
     if (!$owner -or $owner.ProcessName -notmatch $ProcessName) { continue }
     if ($window.Current.Name -match $Title) { $window; continue }
     foreach ($dialog in $window.FindAll($descendants, $condition)) {
