@@ -52,6 +52,9 @@ jobs:
 
   build-installer:
     needs: build-runner
+    outputs:
+      release-tag: ${{ steps.set_env.outputs.RELEASE_TAG }}
+      file-name: ${{ steps.set_env.outputs.FILE_NAME }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -111,12 +114,59 @@ jobs:
         with:
           name: Yunzai-${{ steps.set_env.outputs.FILE_NAME }}
           path: Yunzai-*
+          if-no-files-found: error
+
+  test-installers:
+    needs: build-installer
+    runs-on: windows-latest
+    timeout-minutes: 24
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [sfx, win-appimg]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download built installers
+        uses: actions/download-artifact@v8
+        with:
+          name: Yunzai-${{ needs.build-installer.outputs.file-name }}
+          path: installers
+
+      - name: Install and launch Yunzai
+        shell: powershell
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath installers -File -Filter "Yunzai-*.${env:KIND}.exe")
+          if ($packages.Count -ne 1) {
+            throw "Expected one $env:KIND installer, found $($packages.Count)"
+          }
+          .\test\installer-smoke.ps1 -Kind $env:KIND -Package $packages[0].FullName
+
+  publish-release:
+    needs: [build-installer, test-installers]
+    if: needs.build-installer.outputs.release-tag != ''
+    runs-on: windows-latest
+    steps:
+      - name: Download tested installers
+        uses: actions/download-artifact@v8
+        with:
+          name: Yunzai-${{ needs.build-installer.outputs.file-name }}
+          path: installers
 
       - name: Upload to Release
-        if: steps.set_env.outputs.RELEASE_TAG != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ steps.set_env.outputs.RELEASE_TAG }}
+          TAG_NAME: ${{ needs.build-installer.outputs.release-tag }}
+        working-directory: installers
         run: |
-          gh release upload "$env:TAG_NAME" Yunzai-* --clobber || `
-          gh release create "$env:TAG_NAME" Yunzai-* --title "$env:TAG_NAME"
+          $files = @(Get-ChildItem -File -Filter 'Yunzai-*' | ForEach-Object Name)
+          gh release upload "$env:TAG_NAME" @files --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG_NAME" @files --repo "$env:GITHUB_REPOSITORY" --title "$env:TAG_NAME"
+          }
