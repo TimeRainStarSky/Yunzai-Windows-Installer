@@ -26,7 +26,7 @@ geturl "https://nodejs.org/dist/$GETVER/node-$GETVER-win-x64.zip" -o "$TMP/node.
 unzip -qo "$TMP/node.zip" -d "$TMP"
 mv -vf "$TMP/"*/ win/node
 mkpath /win/node
-npm i --prefix win/node -g pnpm
+npm i --prefix win/node -g pnpm --dangerously-allow-all-scripts
 
 git_clone "https://github.com/zkteco-home/redis-windows" win/redis
 mkpath /win/redis

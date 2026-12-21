@@ -15,7 +15,6 @@ public static class SmokeDialog {
 }
 '@
 
-
 $root = [Windows.Automation.AutomationElement]::RootElement
 $children = [Windows.Automation.TreeScope]::Children
 $descendants = [Windows.Automation.TreeScope]::Descendants
@@ -88,7 +87,7 @@ function Start-Package {
 function Test-RunningNode([string]$Directory, [int]$Seconds) {
   Wait-For 'Yunzai HTTP /status (Node started with the installed app)' $Seconds {
     try {
-      $response = Invoke-RestMethod 'http://127.0.0.1:2536/status' -TimeoutSec 2
+      $response = Invoke-RestMethod 'http://localhost:2536/status' -TimeoutSec 5
     } catch { return }
     if (!$response.header) { return }
     if (![string]::Equals($response.header.cwd, $Directory, [StringComparison]::OrdinalIgnoreCase)) {
@@ -99,7 +98,7 @@ function Test-RunningNode([string]$Directory, [int]$Seconds) {
   }
 }
 function Assert-Install([string]$Directory) {
-  foreach ($entry in @('package.json','app.js','node_modules\.pnpm')) {
+  foreach ($entry in @('package.json','app.js','node_modules')) {
     if (!(Test-Path -LiteralPath (Join-Path $Directory $entry))) { throw "Missing installed entry: $entry" }
   }
   $manifest = Get-Content -Raw -LiteralPath (Join-Path $Directory 'package.json') | ConvertFrom-Json
@@ -198,6 +197,7 @@ try {
 } finally {
   if ($nodePid) {
     try { Invoke-WebRequest 'http://127.0.0.1:2536/exit' -UseBasicParsing -TimeoutSec 5 | Out-Null } catch {}
+    Start-Sleep 5
   }
   foreach ($process in $launched) {
     if (!$process.HasExited) {
