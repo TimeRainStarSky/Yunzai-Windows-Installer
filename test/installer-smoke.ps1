@@ -191,7 +191,7 @@ try {
     } catch { Write-Host "Window disappeared while logging" }
   }
   Get-CimInstance Win32_Process | Where-Object {
-    $_.Name -match 'Yunzai|runner|^run\.exe|bash|node|redis|dwarfs|pacman|7z|git'
+    $_.Name -match 'Yunzai|runner|^run\.exe|bash|node|dwarfs|pacman|7z|git'
   } | Format-Table ProcessId, ParentProcessId, Name, CommandLine -AutoSize | Out-String -Width 500 | Write-Host
   throw
 } finally {
