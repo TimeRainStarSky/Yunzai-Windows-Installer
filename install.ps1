@@ -204,18 +204,19 @@ $InstallButton.Add_Click({
 
   # 检查目标文件夹是否已存在，如果存在则询问是否覆盖、保留数据
   $KeepDataResult = $null
-  if (Test-Path $DestinationPath) {
+  if (Test-Path -LiteralPath $DestinationPath) {
     $MsgResult = [System.Windows.Forms.MessageBox]::Show("目标文件夹已存在，是否覆盖？", "警告", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
     if ($MsgResult -eq [System.Windows.Forms.DialogResult]::No) {
       return # 用户选择不覆盖，取消操作
     }
 
-    if (Test-Path (Join-Path $DestinationPath "app") -Type Container) {
+    if (Test-Path -LiteralPath (Join-Path $DestinationPath "app") -PathType Container) {
       $KeepDataResult = [System.Windows.Forms.MessageBox]::Show("是否保留数据？", "警告", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
     }
   }
 
   # 选择仓库源
+  $SelectedURL = $null
   if ($KeepDataResult -ne [System.Windows.Forms.DialogResult]::Yes) {
     $SelectedURL = Show-SourceSelectionDialog
     if (-not $SelectedURL) {
@@ -255,11 +256,13 @@ $InstallButton.Add_Click({
   $ErrorActionPreference = "Stop"
   # 执行安装
   try {
-    if (Test-Path $DestinationPath) {
+    if (Test-Path -LiteralPath $DestinationPath) {
       if ($KeepDataResult -eq [System.Windows.Forms.DialogResult]::Yes) {
-        Get-ChildItem -Path $DestinationPath -Exclude "app" | Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $DestinationPath -Force | Where-Object { $_.Name -ne "app" } | ForEach-Object {
+          Remove-Item -LiteralPath $_.FullName -Recurse -Force
+        }
       } else {
-        Remove-Item -Path $DestinationPath -Recurse -Force
+        Remove-Item -LiteralPath $DestinationPath -Recurse -Force
       }
     }
 
@@ -281,11 +284,24 @@ $InstallButton.Add_Click({
     $ProgressBar.Value = 70
     $ProgressForm.Refresh()
     if ($SelectedURL) {
-      $Msys2Command = """git clone --depth 1 https://$SelectedURL/TimeRainStarSky/Yunzai /app && cd /app && pnpm i"""
-    }
-    & (Join-Path $DestinationPath "msys2_shell.cmd") -defterm -here -no-start -ucrt64 -c $Msys2Command | Write-Host
-    if ($LASTEXITCODE -ne 0) {
-      throw "安装错误 ($LASTEXITCODE) 请检查控制台"
+      $Msys2Shell = Join-Path $DestinationPath "msys2_shell.cmd"
+      $AppDir = Join-Path $DestinationPath "app"
+      if (Test-Path -LiteralPath $AppDir) {
+        Remove-Item -LiteralPath $AppDir -Recurse -Force
+      }
+      Write-Host "正在从 https://$SelectedURL/TimeRainStarSky/Yunzai 克隆..."
+      & $Msys2Shell -defterm -here -no-start -ucrt64 -c "git clone --depth 1 https://$SelectedURL/TimeRainStarSky/Yunzai /app" | Write-Host
+      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $AppDir)) {
+        throw "克隆 Yunzai 失败（源: $SelectedURL，退出码: $LASTEXITCODE）"
+      }
+
+      $StatusLabel.Text = "正在安装依赖..."
+      $ProgressBar.Value = 76
+      $ProgressForm.Refresh()
+      & $Msys2Shell -defterm -here -no-start -ucrt64 -c "cd /app && pnpm i" | Write-Host
+      if ($LASTEXITCODE -ne 0) {
+        throw "安装依赖失败 (退出码: $LASTEXITCODE) 请检查控制台"
+      }
     }
 
     $StatusLabel.Text = "正在创建快捷方式..."
@@ -294,19 +310,24 @@ $InstallButton.Add_Click({
     $DestinationName = Split-Path -Path $DestinationPath -Leaf
     $StartMenu = Join-Path (Join-Path ([System.Environment]::GetFolderPath("StartMenu")) "Programs") $DestinationName
     $Desktop = [System.Environment]::GetFolderPath("Desktop")
-    New-Item -Path $StartMenu -ItemType Directory -Force
+    [System.IO.Directory]::CreateDirectory($StartMenu) | Out-Null
     $UninstallCommand = "/c rd /s ""$DestinationPath""||exit&rd /s /q ""$StartMenu"""
 
     $File = Join-Path $Desktop ($DestinationName + ".lnk")
     [Shortcut]::Save($File, (Join-Path $DestinationPath "start.cmd"), $null, $null)
     $UninstallCommand += "&del /f /s /q ""$File"""
-    Copy-Item -Path $File -Destination $StartMenu
+    Copy-Item -LiteralPath $File -Destination $StartMenu
+
+    if (Test-Path -LiteralPath (Join-Path $DestinationPath "update.cmd")) {
+      $UpdateLink = Join-Path $StartMenu ($DestinationName + " 更新.lnk")
+      [Shortcut]::Save($UpdateLink, (Join-Path $DestinationPath "update.cmd"), $null, $DestinationPath)
+    }
 
     $File = Join-Path $Desktop ($DestinationName + " 命令行.lnk")
     [Shortcut]::Save($File, (Join-Path $DestinationPath "msys2_shell.cmd"),
       "-defterm -here -no-start -ucrt64 -c fish", (Join-Path $DestinationPath "app"))
     $UninstallCommand += " ""$File"""
-    Copy-Item -Path $File -Destination $StartMenu
+    Copy-Item -LiteralPath $File -Destination $StartMenu
 
     $File = Join-Path $StartMenu ("卸载 " + $DestinationName + ".lnk")
     [Shortcut]::Save($File, (Join-Path $env:SystemRoot "System32\cmd.exe"), $UninstallCommand, $null)
@@ -320,13 +341,15 @@ $InstallButton.Add_Click({
     $DoneButton = New-Object System.Windows.Forms.Button
     $DoneButton.Text = "完成"
   } catch {
-    if (Test-Path $DestinationPath) {
+    if (Test-Path -LiteralPath $DestinationPath) {
       $StatusLabel.Text = "正在清理文件..."
       $ProgressForm.Refresh()
       if ($KeepDataResult -eq [System.Windows.Forms.DialogResult]::Yes) {
-        Get-ChildItem -Path $DestinationPath -Exclude "app" | Remove-Item -Recurse -Force -ErrorAction Continue
+        Get-ChildItem -LiteralPath $DestinationPath -Force -ErrorAction Continue | Where-Object { $_.Name -ne "app" } | ForEach-Object {
+          Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Continue
+        }
       } else {
-        Remove-Item -Path $DestinationPath -Recurse -Force -ErrorAction Continue
+        Remove-Item -LiteralPath $DestinationPath -Recurse -Force -ErrorAction Continue
       }
     }
 

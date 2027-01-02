@@ -20,6 +20,7 @@ struct CountdownState<'a> {
   target_id: i32,
   template: &'a str,
   last_sec: u32,
+  clicked: bool,
 }
 
 /// TaskDialog 定时器回调：刷新正文剩余秒数，超时后自动点击目标按钮
@@ -36,8 +37,11 @@ extern "system" fn countdown_callback(
     let state = unsafe { &mut *(data as *mut CountdownState) };
     let elapsed = wparam as u32;
     if elapsed >= state.timeout_ms {
-      // 时间到：自动点击指定按钮
-      unsafe { SendMessageW(hwnd, TDM_CLICK_BUTTON as u32, state.target_id as usize, 0) };
+      if !state.clicked {
+        state.clicked = true;
+        // 时间到：自动点击指定按钮
+        unsafe { SendMessageW(hwnd, TDM_CLICK_BUTTON as u32, state.target_id as usize, 0) };
+      }
     } else {
       let remain = (state.timeout_ms - elapsed).div_ceil(1000);
       if remain != state.last_sec {
@@ -99,6 +103,7 @@ pub fn optionbox_countdown(
     target_id: 10 + countdown_index as i32,
     template: countdown_text,
     last_sec: u32::MAX,
+    clicked: false,
   };
 
   let config = TASKDIALOGCONFIG {

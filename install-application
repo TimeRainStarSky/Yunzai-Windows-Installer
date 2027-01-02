@@ -21,7 +21,10 @@ mkpath() {
 mkdir win
 
 mktmp
-GETVER="$(geturl "https://nodejs.org/dist/index.tab"|sed -n 2p|cut -f1)"
+INDEX_TAB="$(geturl "https://nodejs.org/dist/index.tab")"
+GETVER="$(printf '%s\n' "$INDEX_TAB" | awk -F'\t' 'NR>1 && $10 != "-" && $10 != "" {print $1; exit}')"
+[ -n "$GETVER" ] || GETVER="$(printf '%s\n' "$INDEX_TAB" | awk -F'\t' 'NR>1 && $1 !~ /-/ {print $1; exit}')"
+[ -n "$GETVER" ] || GETVER="$(printf '%s\n' "$INDEX_TAB" | sed -n 2p | cut -f1)"
 geturl "https://nodejs.org/dist/$GETVER/node-$GETVER-win-x64.zip" -o "$TMP/node.zip"
 unzip -qo "$TMP/node.zip" -d "$TMP"
 mv -vf "$TMP/"*/ win/node
@@ -44,6 +47,29 @@ cd app
 node .
 EOF
 unix2dos start.cmd
+
+cat > update.cmd << 'EOF'
+@echo off
+cd /d "%~dp0"
+for /f "delims=" %%i in ('msys2_shell.cmd -defterm -here -no-start -ucrt64 -c 'cmd //c echo ^^%%PATH^^%%'') do (set PATH=%%i)
+for /f "delims=" %%i in ('locale -uU') do (set LANG=%%i)
+cd app
+git pull --ff-only || git pull --rebase
+if errorlevel 1 (
+  pause
+  exit /b 1
+)
+if exist "plugins" (
+  for /d %%d in (plugins\*) do (
+    if exist "%%d\.git" (
+      git -C "%%d" pull --ff-only || git -C "%%d" pull --rebase
+    )
+  )
+)
+call pnpm i
+pause
+EOF
+unix2dos update.cmd
 
 cat > etc/profile.d/WinPATH.sh << 'EOF'
 PATH="$(</win/PATH)$PATH"

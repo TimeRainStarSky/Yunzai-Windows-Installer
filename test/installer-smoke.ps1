@@ -136,6 +136,7 @@ try {
     foreach ($link in @(
       (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Yunzai 命令行.lnk'),
       (Join-Path $startMenu 'Yunzai 命令行.lnk'),
+      (Join-Path $startMenu 'Yunzai 更新.lnk'),
       (Join-Path $startMenu '卸载 Yunzai.lnk')
     )) {
       if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw "Missing Unicode shortcut: $link" }
