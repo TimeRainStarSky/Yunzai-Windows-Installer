@@ -74,7 +74,11 @@ fn main() {
     text,
   ) {
     Some(0) => {
-      start_msys2_shell(&exe_dir, "fastfetch; node .", app_dir);
+      start_msys2_shell(
+        &exe_dir,
+        "fastfetch; node .; CODE=$?; [ $CODE -eq 0 -o $CODE -eq 130 ] && exit 0; echo -n '启动失败！按回车键退出...'; read; exit $CODE",
+        app_dir,
+      );
     } // 启动程序
     Some(1) => {
       start_msys2_shell(&exe_dir, "fish", app_dir);
@@ -96,7 +100,7 @@ fn install(exe_dir: &Path, app_dir: &Path) -> bool {
     let Some(idx) = src else { return false }; // 取消选择 → 放弃安装
 
     let script = format!(
-      "git clone --depth 1 \"{}/{OWNER}/{APP}\" \"{APP}\" && cd \"{APP}\" && pnpm i && exit; CODE=$?; echo -n \"安装失败！按回车键退出...\"; read; exit $CODE",
+      "git clone --depth 1 '{}/{OWNER}/{APP}' '{APP}' && cd '{APP}' && pnpm i; CODE=$?; [ $CODE -eq 0 ] && exit 0; echo -n '安装失败！按回车键退出...'; read; exit $CODE",
       REPOS[idx],
     );
     let err = match run_msys2_shell(exe_dir, &script) {
